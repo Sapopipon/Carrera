@@ -1,0 +1,67 @@
+name: Compilar APK
+
+on:
+  push:
+    paths:
+      - code.zip
+      - .github/workflows/build.yml
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Descomprimir el proyecto
+        run: unzip -q code.zip -d game
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Compilar el juego web
+        working-directory: game
+        run: |
+          npm install -g pnpm@10.18.0
+          pnpm install --frozen-lockfile
+          # Vite directo: los assets ya vienen en el zip, no hace falta bajarlos de Manus
+          pnpm exec vite build
+          node scripts/write-precache.mjs
+
+      - name: Crear proyecto Android con Capacitor
+        run: |
+          mkdir app
+          cp -r game/dist app/dist
+          cd app
+          npm init -y
+          npm install @capacitor/core@8 @capacitor/android@8
+          npm install -D @capacitor/cli@8
+          npx cap init "Ruta de Escape" com.rutadeescape.game --web-dir=dist
+          npx cap add android
+
+      - name: Poner el icono del juego
+        run: |
+          RES=app/android/app/src/main/res
+          rm -rf $RES/mipmap-anydpi-v26
+          for d in mdpi:48 hdpi:72 xhdpi:96 xxhdpi:144 xxxhdpi:192; do
+            dir=$RES/mipmap-${d%:*}
+            size=${d#*:}
+            convert game/public/icons/ruta-escape.png -resize ${size}x${size} $dir/ic_launcher.png
+            cp $dir/ic_launcher.png $dir/ic_launcher_round.png
+          done
+
+      - name: Compilar APK
+        working-directory: app/android
+        run: ./gradlew assembleDebug
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ruta-de-escape-apk
+          path: app/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
