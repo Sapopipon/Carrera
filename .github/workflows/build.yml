@@ -60,7 +60,21 @@ jobs:
 
       - name: Compilar APK
         working-directory: app/android
-        run: ./gradlew assembleDebug
+        run: |
+          # Espejo de Maven Central, para evitar el error 429 (Too Many Requests)
+          cat > "$RUNNER_TEMP/mirror.gradle" <<'GRADLE'
+          allprojects {
+            def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+            buildscript { repositories { maven { url = uri(mirror) } } }
+            repositories { maven { url = uri(mirror) } }
+          }
+          GRADLE
+          for intento in 1 2 3; do
+            ./gradlew assembleDebug --init-script "$RUNNER_TEMP/mirror.gradle" && exit 0
+            echo "Falló el intento $intento, espero un minuto"
+            sleep 60
+          done
+          exit 1
 
       - uses: actions/upload-artifact@v7
         with:
